@@ -1,5 +1,5 @@
 # Python/Backend
-backend/__pycache__/
+__pycache__/
 backend/database.db
 backend/.venv/
 venv/

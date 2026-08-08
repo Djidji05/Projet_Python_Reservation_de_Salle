@@ -5,7 +5,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 # Ajouter le dossier parent au PATH pour pouvoir importer app
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "..", "OneDrive/Desktop/Python_Project/backend")))
+sys.path.append(os.path.abspath(os.path.dirname(__file__)))
 
 from app import models, schemas, crud
 from app.database import Base

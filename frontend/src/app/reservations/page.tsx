@@ -1,439 +1,454 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState, ChangeEvent, FormEvent } from "react";
 import Link from "next/link";
+import { Salle, Reservation, fetchSalles, fetchReservations, createReservation, deleteReservation } from "@/lib/api";
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
-interface Salle {
-  id: number;
-  nom: string;
-  capacite: number;
-  equipements: string[] | null;
-}
-
-interface Reservation {
-  id: number;
-  salle_id: number;
-  nom_reservant: string;
-  date: string;         // format "YYYY-MM-DD"
-  heure_debut: string;  // format "HH:MM:SS"
-  heure_fin: string;    // format "HH:MM:SS"
-  salle: Salle | null;
-}
-
-// ─── URL de base de l'API backend ────────────────────────────────────────────
-const API_URL = "http://localhost:8000";
-
-// ─── Composant principal ──────────────────────────────────────────────────────
-
-export default function ListeReservationsPage() {
-  // --- États ---
-  const [reservations, setReservations] = useState<Reservation[]>([]);
+export default function ReservationsPage() {
   const [salles, setSalles] = useState<Salle[]>([]);
-  const [chargement, setChargement] = useState(true);
-  const [erreur, setErreur] = useState<string | null>(null);
-  const [messageSucces, setMessageSucces] = useState<string | null>(null);
+  const [reservations, setReservations] = useState<Reservation[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // --- États pour la modale ---
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [formSalleId, setFormSalleId] = useState("");
-  const [formNomReservant, setFormNomReservant] = useState("");
-  const [formDate, setFormDate] = useState("");
-  const [formHeureDebut, setFormHeureDebut] = useState("");
-  const [formHeureFin, setFormHeureFin] = useState("");
-  const [formErreur, setFormErreur] = useState<string | null>(null);
-  const [envoiEnCours, setEnvoiEnCours] = useState(false);
+  // Filtres pour la liste des réservations
+  const [filterSalleId, setFilterSalleId] = useState<string>("ALL");
+  const [filterDate, setFilterDate] = useState<string>("");
+  const [filterSearch, setFilterSearch] = useState<string>("");
 
-  // Filtres
-  const [filtreDate, setFiltreDate] = useState("");
-  const [filtreSalleId, setFiltreSalleId] = useState("");
+  const [formData, setFormData] = useState({
+    salle_id: "",
+    date: "",
+    heureDebut: "",
+    heureFin: "",
+    nom_reservant: "",
+    email: "",
+    phone: "",
+    description: "",
+  });
 
-  // ─── Charger les salles (pour le filtre) ──────────────────────────────────
-  useEffect(() => {
-    fetch(`${API_URL}/salles`)
-      .then((res) => res.json())
-      .then((data: Salle[]) => setSalles(data))
-      .catch(() => {}); // Les salles sont optionnelles pour le filtre
-  }, []);
-
-  // ─── Charger les réservations (avec filtres) ───────────────────────────────
-  const chargerReservations = async () => {
-    setChargement(true);
-    setErreur(null);
-
-    // Construction de l'URL avec les filtres optionnels
-    const params = new URLSearchParams();
-    if (filtreSalleId) params.append("salle_id", filtreSalleId);
-    if (filtreDate) params.append("date", filtreDate);
-
-    const url = `${API_URL}/reservations${params.toString() ? "?" + params.toString() : ""}`;
-
+  const loadData = async () => {
     try {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error("Impossible de récupérer les réservations.");
-      const data: Reservation[] = await res.json();
-      setReservations(data);
-    } catch (e: unknown) {
-      if (e instanceof Error) {
-        setErreur(e.message);
-      } else {
-        setErreur("Une erreur inconnue est survenue.");
-      }
+      setLoading(true);
+      const [sallesData, resData] = await Promise.all([fetchSalles(), fetchReservations()]);
+      setSalles(sallesData);
+      setReservations(resData);
+    } catch (err) {
+      console.error(err);
     } finally {
-      setChargement(false);
+      setLoading(false);
     }
   };
 
-  // Chargement initial
   useEffect(() => {
-    chargerReservations();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    loadData();
   }, []);
 
-  // ─── Annuler une réservation ───────────────────────────────────────────────
-  const annulerReservation = async (id: number, nomReservant: string) => {
-    const confirme = window.confirm(
-      `Voulez-vous vraiment annuler la réservation de "${nomReservant}" ?`
-    );
-    if (!confirme) return;
-
-    try {
-      const res = await fetch(`${API_URL}/reservations/${id}`, {
-        method: "DELETE",
-      });
-
-      if (res.status === 204) {
-        // Succès : retirer la réservation de la liste localement (sans rechargement)
-        setReservations((prev) => prev.filter((r) => r.id !== id));
-        afficherSucces("Réservation annulée avec succès.");
-      } else {
-        const data = await res.json();
-        setErreur(data.detail || "Erreur lors de l'annulation.");
-      }
-    } catch {
-      setErreur("Impossible de contacter le serveur.");
-    }
+  const handleChange = (
+    e: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
+  ) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
   };
 
-  // ─── Afficher un message de succès temporaire (3 secondes) ───────────────
-  const afficherSucces = (msg: string) => {
-    setMessageSucces(msg);
-    setTimeout(() => setMessageSucces(null), 3000);
-  };
-
-  // ─── Formater l'heure : "09:00:00" → "09:00" ─────────────────────────────
-  const formaterHeure = (heure: string) => heure.slice(0, 5);
-
-  // ─── Formater la date : "2025-09-15" → "15/09/2025" ──────────────────────
-  const formaterDate = (dateStr: string) => {
-    const [annee, mois, jour] = dateStr.split("-");
-    return `${jour}/${mois}/${annee}`;
-  };
-
-  // ─── Créer une réservation ───────────────────────────────────────────────────
-  const creerReservation = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setFormErreur(null);
+    setErrorMessage(null);
+    setSuccessMessage(null);
 
-    if (!formSalleId || !formNomReservant || !formDate || !formHeureDebut || !formHeureFin) {
-      setFormErreur("Tous les champs sont requis.");
-      return;
-    }
-    
-    const heureDebut = formHeureDebut.length === 5 ? `${formHeureDebut}:00` : formHeureDebut;
-    const heureFin = formHeureFin.length === 5 ? `${formHeureFin}:00` : formHeureFin;
-
-    if (heureFin <= heureDebut) {
-      setFormErreur("L'heure de fin doit être postérieure à l'heure de début.");
+    if (!formData.salle_id) {
+      setErrorMessage("Veuillez sélectionner une salle.");
       return;
     }
 
-    setEnvoiEnCours(true);
     try {
-      const res = await fetch(`${API_URL}/reservations`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          salle_id: parseInt(formSalleId, 10),
-          nom_reservant: formNomReservant,
-          date: formDate,
-          heure_debut: heureDebut,
-          heure_fin: heureFin,
-        }),
+      setIsSubmitting(true);
+      await createReservation({
+        salle_id: Number(formData.salle_id),
+        nom_reservant: formData.nom_reservant.trim(),
+        date: formData.date,
+        heure_debut: formData.heureDebut + ":00",
+        heure_fin: formData.heureFin + ":00",
       });
 
-      if (res.ok) {
-        setIsModalOpen(false);
-        setFormSalleId("");
-        setFormNomReservant("");
-        setFormDate("");
-        setFormHeureDebut("");
-        setFormHeureFin("");
-        afficherSucces("Réservation créée avec succès !");
-        chargerReservations();
-      } else {
-        const data = await res.json();
-        setFormErreur(data.detail || "Erreur lors de la création.");
-      }
-    } catch {
-      setFormErreur("Impossible de contacter le serveur.");
+      setSuccessMessage("Réservation effectuée avec succès !");
+      setFormData({
+        salle_id: "",
+        date: "",
+        heureDebut: "",
+        heureFin: "",
+        nom_reservant: "",
+        email: "",
+        phone: "",
+        description: "",
+      });
+      await loadData();
+    } catch (err: any) {
+      setErrorMessage(err.message || "Erreur lors de la création de la réservation.");
     } finally {
-      setEnvoiEnCours(false);
+      setIsSubmitting(false);
     }
   };
 
-  // ─── Rendu ────────────────────────────────────────────────────────────────
+  const handleDelete = async (id: number, nom: string) => {
+    if (confirm(`Voulez-vous vraiment annuler la réservation de ${nom} ?`)) {
+      try {
+        await deleteReservation(id);
+        await loadData();
+      } catch (err: any) {
+        alert(err.message || "Erreur lors de l'annulation.");
+      }
+    }
+  };
+
+  // Filtrage des réservations affichées
+  const filteredReservations = reservations.filter((r) => {
+    if (filterSalleId !== "ALL" && r.salle_id !== Number(filterSalleId)) {
+      return false;
+    }
+    if (filterDate && r.date !== filterDate) {
+      return false;
+    }
+    if (filterSearch && !r.nom_reservant.toLowerCase().includes(filterSearch.toLowerCase())) {
+      return false;
+    }
+    return true;
+  });
+
   return (
-    <main className="p-8">
-      {/* Breadcrumb & Title */}
-      <div className="mb-6">
-        <div className="text-xs text-slate-400 font-medium mb-1 flex items-center gap-2">
-          <span>🏠 Accueil</span>
-          <span>&gt;</span>
-          <span>Réservations</span>
+    <div className="space-y-10">
+      <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#4A7A60]">
+            Planification intelligente
+          </p>
+          <h1 className="mt-1 text-4xl font-extrabold text-[#1c2b22]">
+            Réservations
+          </h1>
+          <p className="mt-1 text-sm text-[#4a5e52]">
+            Créez, filtrez et suivez vos réservations avec contrôle automatique des conflits d'horaires.
+          </p>
         </div>
-        <h1 className="text-2xl font-semibold text-[#2b3648]">
-          Réservations
-        </h1>
+        <div className="flex flex-wrap gap-3">
+          <Link href="/calendrier" className="btn-secondary w-full text-center md:w-auto rounded-none flex items-center justify-center gap-2">
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="square" strokeLinejoin="miter" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            Voir le Calendrier
+          </Link>
+          <Link href="/salles" className="btn-primary w-full text-center md:w-auto rounded-none flex items-center justify-center gap-2">
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="square" strokeLinejoin="miter" strokeWidth="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5m0 0h4m-4 0V10h4v11m-5 4v-4m0 0h-2" />
+            </svg>
+            Gérer les salles
+          </Link>
+        </div>
       </div>
 
-      {/* Message de succès */}
-      {messageSucces && (
-        <div className="mb-4 p-4 bg-green-50 border border-green-200 text-green-700 text-sm rounded">
-          {messageSucces}
-        </div>
-      )}
-
-      {/* Message d'erreur */}
-      {erreur && (
-        <div className="mb-4 p-4 bg-red-50 border border-red-200 text-red-700 text-sm rounded">
-          {erreur}
-        </div>
-      )}
-
-      {/* Card Container */}
-      <div className="bg-white rounded-md shadow-sm border border-slate-200">
-        
-        {/* Card Header */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center p-4 border-b border-slate-100 gap-4">
-          <h2 className="text-base font-semibold text-slate-700">Liste</h2>
-          
-          <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
-            <button
-              onClick={() => setIsModalOpen(true)}
-              className="bg-[#5698d2] hover:bg-[#4a85ba] text-white px-4 py-2 rounded text-sm font-medium flex items-center justify-center gap-2 transition-colors"
-            >
-              <span className="text-lg leading-none">+</span> Nouvelle Réservation
-            </button>
-            
-            {/* Filtres alignés à côté */}
-            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded px-2">
-              <select
-                id="filtre-salle"
-                value={filtreSalleId}
-                onChange={(e) => setFiltreSalleId(e.target.value)}
-                className="bg-transparent border-none text-sm focus:ring-0 py-1.5 text-slate-600 cursor-pointer outline-none"
-              >
-                <option value="">Toutes salles</option>
-                {salles.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.nom}
-                  </option>
-                ))}
-              </select>
-              <div className="w-px h-4 bg-slate-300"></div>
-              <input
-                id="filtre-date"
-                type="date"
-                value={filtreDate}
-                onChange={(e) => setFiltreDate(e.target.value)}
-                className="bg-transparent border-none text-sm focus:ring-0 py-1.5 text-slate-600 outline-none"
-              />
-              <div className="w-px h-4 bg-slate-300"></div>
-              <button 
-                onClick={chargerReservations}
-                className="text-xs text-slate-500 hover:text-slate-700 font-medium px-2 uppercase tracking-wider"
-              >
-                Filtrer
-              </button>
+      <div className="grid gap-8 lg:grid-cols-[1.2fr_1fr]">
+        {/* Formulaire de création */}
+        <section className="glass-card p-6 shadow-xl rounded-none border-t-4 border-t-[#2E5A44]">
+          <div className="mb-6 flex items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#4A7A60]">
+                Nouvelle réservation
+              </p>
+              <h2 className="mt-1 text-2xl font-bold text-[#1c2b22]">
+                Complétez les détails de votre séance
+              </h2>
             </div>
+            <span className="rounded-none bg-[#E2EAE5] px-3 py-1.5 text-xs font-bold text-[#2E5A44] flex items-center gap-1.5">
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="square" strokeLinejoin="miter" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              Vérification Optimale
+            </span>
           </div>
-        </div>
 
-        {/* ─── Tableau des réservations ─────────────────────────────────────── */}
-        <div className="overflow-x-auto">
-          {chargement ? (
-            <div className="p-12 text-center text-slate-400 text-sm">
-              Chargement des données...
+          {errorMessage && (
+            <div className="mb-6 rounded-none bg-red-50 p-4 border-l-4 border-l-red-600 text-sm font-semibold text-red-700 flex items-center gap-2">
+              <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="square" strokeLinejoin="miter" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              {errorMessage}
             </div>
-          ) : reservations.length === 0 ? (
-            <div className="p-12 text-center text-slate-400 text-sm">
-              Aucune réservation trouvée.
-            </div>
-          ) : (
-            <table className="w-full text-sm text-left whitespace-nowrap">
-              <thead className="bg-[#f8fafc] text-slate-500 border-b border-slate-100">
-                <tr>
-                  <th className="px-6 py-4 font-medium">Réservant</th>
-                  <th className="px-6 py-4 font-medium">Salle</th>
-                  <th className="px-6 py-4 font-medium">Date</th>
-                  <th className="px-6 py-4 font-medium">Horaire</th>
-                  <th className="px-6 py-4 font-medium">Statut</th>
-                  <th className="px-6 py-4 font-medium text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-600">
-                {reservations.map((r) => (
-                  <tr key={r.id} className="hover:bg-slate-50 transition-colors group">
-                    <td className="px-6 py-4">{r.nom_reservant}</td>
-                    <td className="px-6 py-4">
-                      {r.salle ? r.salle.nom : `Salle #${r.salle_id}`}
-                    </td>
-                    <td className="px-6 py-4">{formaterDate(r.date)}</td>
-                    <td className="px-6 py-4">
-                      {formaterHeure(r.heure_debut)} - {formaterHeure(r.heure_fin)}
-                    </td>
-                    <td className="px-6 py-4">
-                      <span className="text-emerald-500 font-medium">Confirmé</span>
-                    </td>
-                    <td className="px-6 py-4 text-right">
-                      {/* Icônes d'action style discret */}
-                      <button
-                        onClick={() => annulerReservation(r.id, r.nom_reservant)}
-                        className="text-slate-300 hover:text-red-500 transition-colors p-1"
-                        title="Annuler la réservation"
-                      >
-                        <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                          <path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" />
-                        </svg>
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           )}
-        </div>
 
-        {/* Pagination simple (visuelle) */}
-        {!chargement && reservations.length > 0 && (
-          <div className="p-4 border-t border-slate-100 flex justify-center">
-            <div className="flex items-center gap-1">
-              <button className="px-3 py-1 border border-slate-200 rounded text-slate-400 hover:bg-slate-50">&lt;</button>
-              <button className="px-3 py-1 border border-blue-500 bg-blue-500 text-white rounded">1</button>
-              <button className="px-3 py-1 border border-slate-200 rounded text-slate-500 hover:bg-slate-50">2</button>
-              <button className="px-3 py-1 border border-slate-200 rounded text-slate-500 hover:bg-slate-50">3</button>
-              <button className="px-3 py-1 border border-slate-200 rounded text-slate-400 hover:bg-slate-50">&gt;</button>
+          {successMessage && (
+            <div className="mb-6 rounded-none bg-emerald-50 p-4 border-l-4 border-l-emerald-600 text-sm font-semibold text-emerald-800 flex items-center gap-2">
+              <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="square" strokeLinejoin="miter" strokeWidth="2" d="M5 13l4 4L19 7" />
+              </svg>
+              {successMessage}
             </div>
-          </div>
-        )}
-      </div>
+          )}
 
-      {/* ─── Modale de Nouvelle Réservation ─────────────────────────────── */}
-      {isModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-md overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
-              <h3 className="text-lg font-semibold text-slate-800">Nouvelle Réservation</h3>
-              <button 
-                onClick={() => setIsModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 transition-colors"
-              >
-                ✕
-              </button>
+          <form onSubmit={handleSubmit} className="space-y-5">
+            <div className="grid gap-5 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#4A7A60] mb-1" htmlFor="salle_id">
+                  Salle *
+                </label>
+                <select
+                  id="salle_id"
+                  name="salle_id"
+                  value={formData.salle_id}
+                  onChange={handleChange}
+                  required
+                  className="w-full rounded-none border border-[#D3DFDA] bg-white px-4 py-2.5 text-sm text-[#1c2b22] outline-none focus:ring-2 focus:ring-[#2E5A44]"
+                >
+                  <option value="">Sélectionnez une salle</option>
+                  {salles.map((salle) => (
+                    <option key={salle.id} value={salle.id}>
+                      {salle.nom} ({salle.capacite} pers.)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#4A7A60] mb-1" htmlFor="date">
+                  Date *
+                </label>
+                <input
+                  id="date"
+                  type="date"
+                  name="date"
+                  value={formData.date}
+                  onChange={handleChange}
+                  required
+                  className="w-full rounded-none border border-[#D3DFDA] bg-white px-4 py-2 text-sm text-[#1c2b22] outline-none focus:ring-2 focus:ring-[#2E5A44]"
+                />
+              </div>
             </div>
-            
-            <form onSubmit={creerReservation} className="p-6">
-              {formErreur && (
-                <div className="mb-4 p-3 bg-red-50 text-red-700 text-sm rounded border border-red-200">
-                  {formErreur}
+
+            <div className="grid gap-5 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#4A7A60] mb-1" htmlFor="heureDebut">
+                  Heure de début *
+                </label>
+                <input
+                  id="heureDebut"
+                  type="time"
+                  name="heureDebut"
+                  value={formData.heureDebut}
+                  onChange={handleChange}
+                  required
+                  className="w-full rounded-none border border-[#D3DFDA] bg-white px-4 py-2 text-sm text-[#1c2b22] outline-none focus:ring-2 focus:ring-[#2E5A44]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#4A7A60] mb-1" htmlFor="heureFin">
+                  Heure de fin *
+                </label>
+                <input
+                  id="heureFin"
+                  type="time"
+                  name="heureFin"
+                  value={formData.heureFin}
+                  onChange={handleChange}
+                  required
+                  className="w-full rounded-none border border-[#D3DFDA] bg-white px-4 py-2 text-sm text-[#1c2b22] outline-none focus:ring-2 focus:ring-[#2E5A44]"
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-5 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#4A7A60] mb-1" htmlFor="nom_reservant">
+                  Nom du réservant *
+                </label>
+                <input
+                  id="nom_reservant"
+                  type="text"
+                  name="nom_reservant"
+                  value={formData.nom_reservant}
+                  onChange={handleChange}
+                  required
+                  className="w-full rounded-none border border-[#D3DFDA] bg-white px-4 py-2 text-sm text-[#1c2b22] outline-none focus:ring-2 focus:ring-[#2E5A44]"
+                  placeholder="ex: Jean Dupont"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#4A7A60] mb-1" htmlFor="email">
+                  Email
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  name="email"
+                  value={formData.email}
+                  onChange={handleChange}
+                  className="w-full rounded-none border border-[#D3DFDA] bg-white px-4 py-2 text-sm text-[#1c2b22] outline-none focus:ring-2 focus:ring-[#2E5A44]"
+                  placeholder="votre@email.com"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#4A7A60] mb-1" htmlFor="description">
+                Description / Motif
+              </label>
+              <textarea
+                id="description"
+                name="description"
+                value={formData.description}
+                onChange={handleChange}
+                rows={3}
+                className="w-full rounded-none border border-[#D3DFDA] bg-white px-4 py-2 text-sm text-[#1c2b22] outline-none focus:ring-2 focus:ring-[#2E5A44] resize-none"
+                placeholder="Détails supplémentaires..."
+              />
+            </div>
+
+            <button type="submit" disabled={isSubmitting} className="btn-primary w-full py-3 text-center font-bold rounded-none flex items-center justify-center gap-2">
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="square" strokeLinejoin="miter" strokeWidth="2" d="M5 13l4 4L19 7" />
+              </svg>
+              {isSubmitting ? "Réservation en cours..." : "Confirmer la Réservation"}
+            </button>
+          </form>
+        </section>
+
+        {/* Liste des réservations avec Filtres */}
+        <section className="space-y-5">
+          <div className="glass-card p-6 rounded-none border-t-4 border-t-[#2E5A44]">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#4A7A60]">Planning</p>
+                <h2 className="mt-1 text-2xl font-bold text-[#1c2b22]">Réservations</h2>
+              </div>
+              <span className="rounded-none bg-[#E2EAE5] px-3 py-1 text-xs font-bold text-[#2E5A44]">
+                {filteredReservations.length} affichée(s)
+              </span>
+            </div>
+
+            {/* BARRE DE FILTRES POUR LES RÉSERVATIONS */}
+            <div className="mb-4 space-y-3 rounded-none bg-[#f2f5f3] p-3 border border-[#D3DFDA]">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#4A7A60]">Filtrer la liste :</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <select
+                  value={filterSalleId}
+                  onChange={(e) => setFilterSalleId(e.target.value)}
+                  className="rounded-none border border-[#D3DFDA] bg-white px-3 py-1.5 text-xs text-[#1c2b22] outline-none focus:ring-2 focus:ring-[#2E5A44]"
+                >
+                  <option value="ALL">Toutes les salles</option>
+                  {salles.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.nom}
+                    </option>
+                  ))}
+                </select>
+
+                <input
+                  type="date"
+                  value={filterDate}
+                  onChange={(e) => setFilterDate(e.target.value)}
+                  className="rounded-none border border-[#D3DFDA] bg-white px-3 py-1.5 text-xs text-[#1c2b22] outline-none focus:ring-2 focus:ring-[#2E5A44]"
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div className="relative w-full">
+                  <input
+                    type="text"
+                    placeholder="Rechercher par nom de réservant..."
+                    value={filterSearch}
+                    onChange={(e) => setFilterSearch(e.target.value)}
+                    className="w-full rounded-none border border-[#D3DFDA] bg-white pl-8 pr-3 py-1.5 text-xs text-[#1c2b22] outline-none focus:ring-2 focus:ring-[#2E5A44]"
+                  />
+                  <svg className="w-3.5 h-3.5 absolute left-2.5 top-2 text-[#4A7A60]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="square" strokeLinejoin="miter" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                  </svg>
                 </div>
-              )}
-              
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Salle</label>
-                  <select 
-                    value={formSalleId}
-                    onChange={(e) => setFormSalleId(e.target.value)}
-                    className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
-                    required
+                {(filterSalleId !== "ALL" || filterDate || filterSearch) && (
+                  <button
+                    onClick={() => {
+                      setFilterSalleId("ALL");
+                      setFilterDate("");
+                      setFilterSearch("");
+                    }}
+                    className="rounded-none bg-gray-200 px-3 py-1.5 text-xs font-bold text-gray-700 hover:bg-gray-300 transition whitespace-nowrap"
                   >
-                    <option value="">Sélectionnez une salle</option>
-                    {salles.map((s) => (
-                      <option key={s.id} value={s.id}>{s.nom} ({s.capacite} places)</option>
-                    ))}
-                  </select>
-                </div>
-                
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Nom du réservant</label>
-                  <input 
-                    type="text" 
-                    value={formNomReservant}
-                    onChange={(e) => setFormNomReservant(e.target.value)}
-                    className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
-                    placeholder="Ex: Jean Dupont"
-                    required
-                  />
-                </div>
-                
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Date</label>
-                  <input 
-                    type="date" 
-                    value={formDate}
-                    onChange={(e) => setFormDate(e.target.value)}
-                    className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
-                    required
-                  />
-                </div>
-                
-                <div className="flex gap-4">
-                  <div className="flex-1">
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Heure de début</label>
-                    <input 
-                      type="time" 
-                      value={formHeureDebut}
-                      onChange={(e) => setFormHeureDebut(e.target.value)}
-                      className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
-                      required
-                    />
-                  </div>
-                  <div className="flex-1">
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Heure de fin</label>
-                    <input 
-                      type="time" 
-                      value={formHeureFin}
-                      onChange={(e) => setFormHeureFin(e.target.value)}
-                      className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
-                      required
-                    />
-                  </div>
-                </div>
+                    Réinitialiser
+                  </button>
+                )}
               </div>
-              
-              <div className="mt-6 flex justify-end gap-3 pt-4 border-t border-slate-100">
-                <button 
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded transition-colors"
-                >
-                  Annuler
-                </button>
-                <button 
-                  type="submit"
-                  disabled={envoiEnCours}
-                  className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded transition-colors disabled:opacity-50"
-                >
-                  {envoiEnCours ? "Création..." : "Confirmer"}
-                </button>
+            </div>
+
+            {loading ? (
+              <p className="py-6 text-center text-[#4a5e52]">Chargement...</p>
+            ) : filteredReservations.length === 0 ? (
+              <p className="py-6 text-center text-[#4a5e52]">Aucune réservation ne correspond à vos filtres.</p>
+            ) : (
+              <div className="space-y-3 max-h-[480px] overflow-y-auto pr-1">
+                {filteredReservations.map((r) => {
+                  const salleObj = salles.find((s) => s.id === r.salle_id);
+                  return (
+                    <div key={r.id} className="rounded-none border border-[#D3DFDA] bg-white p-4 shadow-sm hover:shadow-md transition border-l-4 border-l-[#2E5A44]">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="text-xs font-bold uppercase tracking-wider text-[#4A7A60] flex items-center gap-1">
+                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="square" strokeLinejoin="miter" strokeWidth="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5m0 0h4m-4 0V10h4v11m-5 4v-4m0 0h-2" />
+                            </svg>
+                            {salleObj ? salleObj.nom : `Salle #${r.salle_id}`}
+                          </span>
+                          <h3 className="mt-1 text-base font-bold text-[#1c2b22] flex items-center gap-1.5">
+                            <svg className="w-4 h-4 text-[#2E5A44]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="square" strokeLinejoin="miter" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                            </svg>
+                            {r.nom_reservant}
+                          </h3>
+                        </div>
+                        <button
+                          onClick={() => handleDelete(r.id, r.nom_reservant)}
+                          className="rounded-none bg-red-50 px-3 py-1 text-xs font-bold text-red-600 hover:bg-red-600 hover:text-white transition flex items-center gap-1"
+                          title="Annuler cette réservation"
+                        >
+                          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="square" strokeLinejoin="miter" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                          </svg>
+                          Annuler
+                        </button>
+                      </div>
+                      <div className="mt-3 flex items-center justify-between text-xs text-[#4a5e52] pt-2 border-t border-[#D3DFDA]/50">
+                        <p className="font-semibold flex items-center gap-1">
+                          <svg className="w-3.5 h-3.5 text-[#4A7A60]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="square" strokeLinejoin="miter" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                          </svg>
+                          {r.date}
+                        </p>
+                        <p className="font-bold text-[#2E5A44] flex items-center gap-1">
+                          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="square" strokeLinejoin="miter" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                          </svg>
+                          {r.heure_debut.slice(0, 5)} - {r.heure_fin.slice(0, 5)}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            </form>
+            )}
           </div>
-        </div>
-      )}
-    </main>
+
+          <div className="glass-card p-6 rounded-none border-t-4 border-t-[#2E5A44]">
+            <h3 className="text-xl font-bold text-[#1c2b22] flex items-center gap-2">
+              <svg className="w-5 h-5 text-[#2E5A44]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="square" strokeLinejoin="miter" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              Gestion des reservations
+            </h3>
+            <p className="mt-2 text-sm text-[#4a5e52]">
+            Optimisez votre travail
+            </p>
+          </div>
+        </section>
+      </div>
+    </div>
   );
 }

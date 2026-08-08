@@ -1,0 +1,85 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Styles de base */
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    min-height: 100vh;
+    font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background-color: #f2f5f3;
+    color: #1c2b22;
+  }
+
+  a {
+    text-decoration: none;
+  }
+}
+
+/* Composants sur-mesure */
+@layer components {
+  /* Cartes avec motif géométrique subtil en arrière-plan */
+  .glass-card {
+    @apply rounded-none border border-white/80 bg-white/85 shadow-sm backdrop-blur-xl relative overflow-hidden;
+    background-image: 
+      radial-gradient(circle at 95% 10%, rgba(200, 109, 59, 0.06) 0%, rgba(200, 109, 59, 0.06) 20%, transparent 20.5%),
+      linear-gradient(to right, transparent 92%, rgba(46, 90, 68, 0.05) 92%, rgba(46, 90, 68, 0.05) 93%, transparent 93%);
+  }
+
+  .card-hover {
+    @apply transition duration-300 hover:shadow-lg hover:-translate-y-0.5;
+  }
+
+  /* Bouton Principal (Vert Forêt) */
+  .btn-primary {
+    @apply px-5 py-2 rounded-none bg-[#2E5A44] text-white font-medium hover:bg-[#1E3D2E] transition shadow-sm hover:shadow-md;
+  }
+
+  /* Bouton Secondaire (Sauge clair) */
+  .btn-secondary {
+    @apply px-5 py-2 rounded-none bg-[#E2EAE5] text-[#2E5A44] font-medium hover:bg-[#D3DFDA] transition;
+  }
+
+  /* MOTIF FOND DE PAGE (Style Bauhaus / Boho complet) */
+  .bg-bauhaus-pattern {
+    background-color: #f2f5f3;
+    background-image: 
+      /* Ligne verticale noire principale */
+      linear-gradient(to right, transparent 8%, #1c2b22 8%, #1c2b22 8.15%, transparent 8.15%),
+      /* Ligne horizontale croisée */
+      linear-gradient(to bottom, transparent 32%, #1c2b22 32%, #1c2b22 32.2%, transparent 32.2%),
+      /* Demi-disque vert supérieur (Droite) */
+      radial-gradient(circle at 88% 10%, #2E5A44 12%, transparent 12.2%),
+      /* Rond Terracotta central */
+      radial-gradient(circle at 85% 42%, #C86D3B 9%, transparent 9.2%),
+      /* Grand rond ocre/jaune translucide */
+      radial-gradient(circle at 82% 40%, rgba(217, 160, 54, 0.25) 15%, transparent 15.2%),
+      /* Grand disque vert inférieur (Gauche) */
+      radial-gradient(circle at 20% 80%, #2E5A44 14%, transparent 14.2%),
+      /* Ligne verticale fine secondaire */
+      linear-gradient(to right, transparent 20%, rgba(28, 43, 34, 0.15) 20%, rgba(28, 43, 34, 0.15) 20.15%, transparent 20.15%);
+    background-attachment: fixed;
+  }
+}
+
+/* Scrollbar carrée personnalisée */
+::-webkit-scrollbar {
+  width: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #eaf0ec;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #4A7A60;
+  border-radius: 0px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #2E5A44;
+}
